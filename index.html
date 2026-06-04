@@ -1,0 +1,594 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>러닝 케이던스 메트로놈</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <!-- Google Fonts (Noto Sans KR) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght=300;400;500;700;900&display=swap" rel="stylesheet">
+  <style>
+    body {
+      font-family: 'Noto Sans KR', sans-serif;
+      -webkit-tap-highlight-color: transparent;
+    }
+    /* iOS Safari 전용 하단 바 여백 및 풀스크린 대응 */
+    .safe-bottom {
+      padding-bottom: env(safe-area-inset-bottom);
+    }
+    /* 맥박 뛰는 듯한 애니메이션 효과 */
+    @keyframes pulse-ring {
+      0% { transform: scale(0.95); opacity: 0.5; }
+      50% { transform: scale(1.05); opacity: 0.8; }
+      100% { transform: scale(0.95); opacity: 0.5; }
+    }
+    .pulse-active {
+      animation: pulse-ring 2s infinite ease-in-out;
+    }
+    /* 슬라이더 커스텀 스타일링 */
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      background: #10B981;
+      cursor: pointer;
+      box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+      transition: transform 0.1s ease;
+    }
+    input[type="range"]::-webkit-slider-thumb:active {
+      transform: scale(1.2);
+    }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col justify-between overflow-hidden selection:bg-emerald-500/30">
+
+  <!-- 상단 헤더 -->
+  <header class="px-6 pt-6 pb-2 flex justify-between items-center z-10">
+    <div class="flex items-center gap-2">
+      <div class="w-8 h-8 rounded-lg bg-emerald-500 flex items-center justify-center shadow-lg shadow-emerald-500/20">
+        <i data-lucide="activity" class="w-5 h-5 text-slate-950 stroke-[2.5]"></i>
+      </div>
+      <span class="text-lg font-bold tracking-tight bg-gradient-to-r from-emerald-400 to-teal-300 bg-clip-text text-transparent">CADENCE FIT</span>
+    </div>
+    <!-- 설정 모달 트리거 -->
+    <button id="settings-btn" class="w-10 h-10 rounded-full bg-slate-900 border border-slate-800 flex items-center justify-center hover:bg-slate-800 transition active:scale-95">
+      <i data-lucide="settings" class="w-5 h-5 text-slate-400"></i>
+    </button>
+  </header>
+
+  <!-- 메인 인터페이스 -->
+  <main class="flex-1 flex flex-col justify-center items-center px-6 relative">
+    
+    <!-- 비주얼 템포 피드백 링 -->
+    <div class="relative w-72 h-72 md:w-80 md:h-80 flex items-center justify-center mb-8">
+      <!-- 배경 원 -->
+      <div id="visual-ring" class="absolute inset-0 rounded-full border-4 border-slate-900 transition-all duration-200"></div>
+      
+      <!-- 골든 타겟 영역 피드백 (170-180일 때 에메랄드빛) -->
+      <div id="target-glow" class="absolute inset-4 rounded-full bg-emerald-500/5 opacity-0 transition-all duration-300"></div>
+      
+      <!-- 중앙 상태/BPM 수치 -->
+      <div class="z-10 text-center flex flex-col items-center">
+        <div id="target-badge" class="px-3 py-1 rounded-full text-xs font-semibold tracking-wider uppercase mb-2 bg-slate-900 border border-slate-800 text-slate-400 transition-all duration-300">
+          준비 완료
+        </div>
+        
+        <div class="flex items-baseline justify-center select-none">
+          <span id="bpm-display" class="text-8xl font-black tracking-tighter text-slate-100 transition-all duration-200">175</span>
+          <span class="text-xl font-medium text-slate-500 ml-1">BPM</span>
+        </div>
+        
+        <div class="flex gap-2 mt-4">
+          <button id="btn-minus" class="w-10 h-10 rounded-full bg-slate-900 border border-slate-800 flex items-center justify-center hover:bg-slate-800 text-slate-300 font-bold active:scale-90 transition">-</button>
+          <button id="btn-plus" class="w-10 h-10 rounded-full bg-slate-900 border border-slate-800 flex items-center justify-center hover:bg-slate-800 text-slate-300 font-bold active:scale-90 transition">+</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 160-190 타겟 가이드 상태바 -->
+    <div class="w-full max-w-sm mb-8 px-4">
+      <div class="flex justify-between text-xs text-slate-500 mb-2 font-medium">
+        <span>최소 160</span>
+        <span class="text-emerald-400 font-semibold">최적 타겟 구간 (170~180)</span>
+        <span>최대 190</span>
+      </div>
+      <div class="h-3 w-full bg-slate-900 rounded-full p-0.5 flex relative overflow-hidden border border-slate-800">
+        <!-- 160~190 전체 범위 중 170~180 황금 타겟 영역 시각화 (33.3% ~ 66.6% 영역) -->
+        <div class="absolute left-[33.3%] right-[33.3%] top-0 bottom-0 bg-emerald-500/20 rounded-sm"></div>
+        <!-- 현재 BPM 마커 (160~190 내 위치 백분율 표시) -->
+        <div id="bpm-progress-bar" class="h-full bg-slate-700 rounded-full transition-all duration-200" style="width: 50%"></div>
+      </div>
+    </div>
+
+    <!-- 컨트롤 레이아웃 -->
+    <div class="w-full max-w-sm space-y-6">
+      
+      <!-- 슬라이더 조절기 -->
+      <div class="space-y-2 px-2">
+        <div class="flex justify-between items-center text-sm text-slate-400">
+          <span>정밀 미세조절 (160 ~ 190)</span>
+          <span id="slider-val" class="font-bold text-emerald-400">175 BPM</span>
+        </div>
+        <input type="range" id="cadence-slider" min="160" max="190" value="175" class="w-full h-2 bg-slate-900 rounded-lg appearance-none cursor-pointer border border-slate-800">
+      </div>
+
+      <!-- 메인 재생 버튼 및 탭 버튼 -->
+      <div class="grid grid-cols-3 gap-3 items-center">
+        <!-- 탭 템포 측정 -->
+        <button id="tap-btn" class="h-16 rounded-2xl bg-slate-900 border border-slate-800 flex flex-col items-center justify-center text-slate-300 hover:bg-slate-800 active:scale-95 transition">
+          <i data-lucide="footprints" class="w-5 h-5 mb-1 text-teal-400"></i>
+          <span class="text-xs font-medium">탭 템포</span>
+        </button>
+
+        <!-- 재생/정지 버튼 (가운데 크게, 인라인 고정밀 SVG 탑재) -->
+        <button id="play-btn" class="h-20 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 text-slate-950 flex items-center justify-center shadow-lg shadow-emerald-500/20 hover:shadow-emerald-500/40 active:scale-95 transition">
+          <!-- Play Icon (옆으로 선 삼각형 ▶) -->
+          <svg id="icon-play" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" class="w-10 h-10 transition-transform duration-100">
+            <path d="M8 5.14v14l11-7-11-7z" />
+          </svg>
+          <!-- Pause Icon (일시정지 ❚❚) -->
+          <svg id="icon-pause" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" class="w-10 h-10 hidden transition-transform duration-100">
+            <path fill-rule="evenodd" d="M6 19h4V5H6v14zm8-14v14h4V5h-4z" clip-rule="evenodd" />
+          </svg>
+        </button>
+
+        <!-- 175 프리셋 바로가기 -->
+        <button id="preset-btn" class="h-16 rounded-2xl bg-slate-900 border border-slate-800 flex flex-col items-center justify-center text-slate-300 hover:bg-slate-800 active:scale-95 transition">
+          <span class="text-lg font-black text-emerald-400">175</span>
+          <span class="text-xs font-medium">중앙 리셋</span>
+        </button>
+      </div>
+
+    </div>
+  </main>
+
+  <!-- 가이드 및 팁 캐러셀 -->
+  <footer class="p-6 safe-bottom">
+    <div id="tip-card" class="bg-slate-900/60 border border-slate-800/80 rounded-2xl p-4 flex gap-3 items-start max-w-sm mx-auto transition-all duration-300">
+      <div class="p-2 rounded-lg bg-emerald-500/10 text-emerald-400">
+        <i data-lucide="info" class="w-5 h-5"></i>
+      </div>
+      <div>
+        <h4 class="text-xs font-bold text-slate-300 mb-0.5">최적의 피치를 몸에 익히세요</h4>
+        <p class="text-xs text-slate-400 leading-relaxed">170~180 케이던스는 관절 부담을 크게 낮추고, 지면 접촉 시간을 줄여 부상을 예방하는 이상적인 속도입니다.</p>
+      </div>
+    </div>
+  </footer>
+
+  <!-- 설정 및 사운드 선택 모달 (Overlay) -->
+  <div id="settings-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-md z-50 flex items-end justify-center pointer-events-none opacity-0 transition-all duration-300">
+    <!-- 모달 바디 -->
+    <div class="bg-slate-900 border-t border-slate-800 w-full max-w-md rounded-t-[2.5rem] p-6 pb-12 translate-y-full transition-transform duration-300 pointer-events-auto">
+      <div class="w-12 h-1 bg-slate-800 rounded-full mx-auto mb-6"></div>
+      
+      <div class="flex justify-between items-center mb-6">
+        <h3 class="text-xl font-bold">오디오 & 환경설정</h3>
+        <button id="close-settings-btn" class="w-8 h-8 rounded-full bg-slate-800 flex items-center justify-center active:scale-90 transition">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <div class="space-y-6">
+        <!-- 소리 타입 선택 -->
+        <div>
+          <label class="text-xs font-bold text-slate-400 uppercase tracking-wider block mb-3">메트로놈 사운드 종류</label>
+          <div class="grid grid-cols-3 gap-2">
+            <button class="sound-option py-3 px-4 rounded-xl border text-sm font-medium transition flex flex-col items-center gap-1 bg-emerald-500/10 border-emerald-500 text-emerald-400" data-sound="woodblock">
+              <i data-lucide="drum" class="w-4 h-4"></i>
+              <span>우드블록</span>
+            </button>
+            <button class="sound-option py-3 px-4 rounded-xl border text-sm font-medium transition flex flex-col items-center gap-1 bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-200" data-sound="beep">
+              <i data-lucide="waveform" class="w-4 h-4"></i>
+              <span>전자음</span>
+            </button>
+            <button class="sound-option py-3 px-4 rounded-xl border text-sm font-medium transition flex flex-col items-center gap-1 bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-200" data-sound="cowbell">
+              <i data-lucide="bell" class="w-4 h-4"></i>
+              <span>카우벨</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- 박자 선택 -->
+        <div>
+          <label class="text-xs font-bold text-slate-400 uppercase tracking-wider block mb-3">박자 강조 (악센트)</label>
+          <div class="grid grid-cols-4 gap-2">
+            <button class="beat-option py-2.5 rounded-xl border text-sm font-medium transition bg-emerald-500/10 border-emerald-500 text-emerald-400" data-beat="1">없음</button>
+            <button class="beat-option py-2.5 rounded-xl border text-sm font-medium transition bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-200" data-beat="2">2박자</button>
+            <button class="beat-option py-2.5 rounded-xl border text-sm font-medium transition bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-200" data-beat="3">3박자</button>
+            <button class="beat-option py-2.5 rounded-xl border text-sm font-medium transition bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-200" data-beat="4">4박자</button>
+          </div>
+        </div>
+
+        <!-- 볼륨 조절 -->
+        <div>
+          <div class="flex justify-between items-center text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">
+            <span>메트로놈 볼륨</span>
+            <span id="volume-val">80%</span>
+          </div>
+          <div class="flex items-center gap-3">
+            <i data-lucide="volume-1" class="w-4 h-4 text-slate-500"></i>
+            <input type="range" id="volume-slider" min="0" max="100" value="80" class="flex-1 h-1.5 bg-slate-950 rounded-lg appearance-none cursor-pointer border border-slate-800">
+            <i data-lucide="volume-2" class="w-4 h-4 text-slate-500"></i>
+          </div>
+        </div>
+
+        <!-- iOS Safari 팁 안내 -->
+        <div class="p-4 bg-slate-950 border border-slate-800/50 rounded-2xl flex gap-3 items-start">
+          <i data-lucide="smartphone" class="w-5 h-5 text-indigo-400 mt-0.5"></i>
+          <p class="text-xs text-slate-400 leading-relaxed">
+            <strong class="text-slate-200 block mb-0.5">iPhone 무음모드 팁</strong>
+            아이폰 하드웨어의 <span class="text-amber-400">진동 스위치(무음모드)</span>가 켜져 있으면 소리가 나지 않을 수 있습니다. 스위치를 켜주시고 음량을 확인해 주세요.
+          </p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // Lucide 아이콘 로드
+    lucide.createIcons();
+
+    // 상태 관리 및 데이터 초기화 (미세조절 범위는 160-190)
+    let isPlaying = false;
+    let bpm = 175;
+    let selectedSound = 'woodblock'; // woodblock, beep, cowbell
+    let beatAccent = 1; // 강조 박자 (1은 없음)
+    let currentBeat = 0;
+    let volume = 0.8;
+
+    // Web Audio API 오디오 컨텍스트 인스턴스
+    let audioCtx = null;
+    let schedulerTimerId = null;
+    let nextNoteTime = 0.0;
+    const scheduleAheadTime = 0.1; // 스케줄 예측 범위 (초)
+    const lookahead = 25.0; // 타이머 호출 간격 (ms)
+
+    // 탭 템포 계산용 변수들
+    let tapTimes = [];
+
+    // DOM 요소 캐싱
+    const bpmDisplay = document.getElementById('bpm-display');
+    const cadenceSlider = document.getElementById('cadence-slider');
+    const sliderVal = document.getElementById('slider-val');
+    const playBtn = document.getElementById('play-btn');
+    const iconPlay = document.getElementById('icon-play');
+    const iconPause = document.getElementById('icon-pause');
+    const btnMinus = document.getElementById('btn-minus');
+    const btnPlus = document.getElementById('btn-plus');
+    const targetBadge = document.getElementById('target-badge');
+    const targetGlow = document.getElementById('target-glow');
+    const visualRing = document.getElementById('visual-ring');
+    const bpmProgressBar = document.getElementById('bpm-progress-bar');
+    const tapBtn = document.getElementById('tap-btn');
+    const presetBtn = document.getElementById('preset-btn');
+    const settingsBtn = document.getElementById('settings-btn');
+    const closeSettingsBtn = document.getElementById('close-settings-btn');
+    const settingsModal = document.getElementById('settings-modal');
+    const volumeSlider = document.getElementById('volume-slider');
+    const volumeVal = document.getElementById('volume-val');
+
+    // 오디오 컨텍스트 초기화 및 오버라이딩 방지
+    function initAudio() {
+      if (!audioCtx) {
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      }
+      if (audioCtx.state === 'suspended') {
+        audioCtx.resume();
+      }
+    }
+
+    // 소리 생성 로직 (Web Audio Synthesizer)
+    function playClick(time, pitchType) {
+      if (!audioCtx) return;
+
+      const osc = audioCtx.createOscillator();
+      const gainNode = audioCtx.createGain();
+      
+      osc.connect(gainNode);
+      gainNode.connect(audioCtx.destination);
+
+      // 볼륨 적용
+      gainNode.gain.setValueAtTime(volume, time);
+
+      const isAccent = (beatAccent > 1 && currentBeat === 0);
+
+      // 음색 및 주파수 구성
+      if (selectedSound === 'beep') {
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(isAccent ? 1200 : 800, time);
+        gainNode.gain.exponentialRampToValueAtTime(0.001, time + 0.05);
+        osc.start(time);
+        osc.stop(time + 0.06);
+      } 
+      else if (selectedSound === 'woodblock') {
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(isAccent ? 1600 : 1200, time);
+        
+        // 빠른 감쇠
+        gainNode.gain.exponentialRampToValueAtTime(0.001, time + 0.04);
+        osc.start(time);
+        osc.stop(time + 0.05);
+      } 
+      else if (selectedSound === 'cowbell') {
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(isAccent ? 850 : 560, time);
+        
+        gainNode.gain.setValueAtTime(volume * 0.8, time);
+        gainNode.gain.exponentialRampToValueAtTime(0.001, time + 0.12);
+        osc.start(time);
+        osc.stop(time + 0.15);
+      }
+    }
+
+    // 메트로놈 타이머 스케줄러
+    function scheduler() {
+      while (nextNoteTime < audioCtx.currentTime + scheduleAheadTime) {
+        scheduleNote(currentBeat, nextNoteTime);
+        nextInterval();
+      }
+      schedulerTimerId = setTimeout(scheduler, lookahead);
+    }
+
+    // 노트 연주 및 인터페이스 시각 피드백 발동
+    function scheduleNote(beatNumber, time) {
+      playClick(time, selectedSound);
+      
+      // 오디오 시간에 맞추어 화면 시각 효과 트리거
+      const delay = (time - audioCtx.currentTime) * 1000;
+      setTimeout(() => {
+        triggerVisualPulse(beatNumber === 0 && beatAccent > 1);
+      }, Math.max(0, delay));
+    }
+
+    // 다음 소리 재생 타임스탬프 갱신
+    function nextInterval() {
+      const secondsPerBeat = 60.0 / bpm;
+      nextNoteTime += secondsPerBeat;
+      
+      // 박자 카운트 계산
+      currentBeat = (currentBeat + 1) % beatAccent;
+    }
+
+    // 비주얼 임팩트 피드백
+    function triggerVisualPulse(isAccent) {
+      if (!isPlaying) return;
+      
+      // 링 크기 팽창
+      visualRing.classList.remove('border-slate-900', 'scale-100');
+      
+      // 170~180 타겟 범위 안일 때 더 선명한 에메랄드/테알 피드백 제공
+      if (bpm >= 170 && bpm <= 180) {
+        visualRing.classList.add(isAccent ? 'border-teal-400' : 'border-emerald-500', 'scale-[1.03]');
+      } else {
+        visualRing.classList.add(isAccent ? 'border-amber-400' : 'border-slate-600', 'scale-[1.03]');
+      }
+
+      setTimeout(() => {
+        visualRing.classList.remove('border-emerald-500', 'border-teal-400', 'border-amber-400', 'border-slate-600', 'scale-[1.03]');
+        visualRing.classList.add('border-slate-900', 'scale-100');
+      }, 80);
+    }
+
+    // 상태 업데이트 로직 (BPM 수치 및 타겟 표시)
+    function updateCadenceUI() {
+      bpmDisplay.innerText = bpm;
+      cadenceSlider.value = bpm;
+      sliderVal.innerText = `${bpm} BPM`;
+
+      // 가이드 게이지 계산 (엄격히 160~190 구간 적용)
+      const percentage = ((bpm - 160) / (190 - 160)) * 100;
+      bpmProgressBar.style.width = `${percentage}%`;
+
+      // 170~180 타겟 영역 안과 밖 분기 렌더링
+      if (bpm >= 170 && bpm <= 180) {
+        targetBadge.innerText = "최적 케이던스 구간";
+        targetBadge.className = "px-3 py-1 rounded-full text-xs font-semibold tracking-wider uppercase mb-2 bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 transition-all duration-300";
+        targetGlow.style.opacity = isPlaying ? "1" : "0.3";
+        bpmDisplay.className = "text-8xl font-black tracking-tighter text-emerald-400 transition-all duration-200";
+        
+        bpmProgressBar.className = "h-full bg-gradient-to-r from-emerald-500 to-teal-400 rounded-full transition-all duration-200";
+
+        if (isPlaying) {
+          visualRing.className = "absolute inset-0 rounded-full border-4 border-emerald-500/20 pulse-active transition-all duration-200";
+        } else {
+          visualRing.className = "absolute inset-0 rounded-full border-4 border-slate-900 transition-all duration-200";
+        }
+      } else {
+        // 범위를 벗어난 영역 피드백 (차분한 연출 및 속도 제안 배지)
+        targetBadge.innerText = bpm < 170 ? "조금 더 경쾌하게 달려보세요" : "오버페이스 주의";
+        targetBadge.className = "px-3 py-1 rounded-full text-xs font-semibold tracking-wider uppercase mb-2 bg-slate-900 border border-slate-800 text-slate-400 transition-all duration-300";
+        targetGlow.style.opacity = "0";
+        bpmDisplay.className = "text-8xl font-black tracking-tighter text-slate-300 transition-all duration-200";
+        
+        bpmProgressBar.className = "h-full bg-slate-700 rounded-full transition-all duration-200";
+        visualRing.className = "absolute inset-0 rounded-full border-4 border-slate-900 transition-all duration-200";
+      }
+    }
+
+    // 플레이 / 정지 토글 제어
+    function togglePlay() {
+      initAudio();
+      
+      isPlaying = !isPlaying;
+
+      if (isPlaying) {
+        // 아이콘 가시성 토글 (Play 숨기고 Pause 노출)
+        iconPlay.classList.add('hidden');
+        iconPause.classList.remove('hidden');
+
+        // 재생 중 노란색 테마
+        playBtn.className = "h-20 rounded-2xl bg-gradient-to-br from-amber-400 to-amber-500 text-slate-950 flex items-center justify-center shadow-lg shadow-amber-500/20 hover:shadow-amber-500/40 active:scale-95 transition";
+        
+        currentBeat = 0;
+        nextNoteTime = audioCtx.currentTime + 0.05;
+        scheduler();
+        
+        updateCadenceUI();
+      } else {
+        // 아이콘 가시성 토글 (Play 노출하고 Pause 숨김)
+        iconPlay.classList.remove('hidden');
+        iconPause.classList.add('hidden');
+
+        // 정지 중 녹색 테마
+        playBtn.className = "h-20 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 text-slate-950 flex items-center justify-center shadow-lg shadow-emerald-500/20 hover:shadow-emerald-500/40 active:scale-95 transition";
+        
+        clearTimeout(schedulerTimerId);
+        
+        visualRing.className = "absolute inset-0 rounded-full border-4 border-slate-900 transition-all duration-200";
+        targetGlow.style.opacity = "0";
+      }
+    }
+
+    // 탭 템포 구하기 로직 (달리면서 탭한 템포 측정)
+    function handleTapTempo() {
+      const now = performance.now();
+      tapTimes.push(now);
+
+      if (tapTimes.length > 5) {
+        tapTimes.shift();
+      }
+
+      if (tapTimes.length >= 2) {
+        let totalInterval = 0;
+        for (let i = 1; i < tapTimes.length; i++) {
+          totalInterval += (tapTimes[i] - tapTimes[i-1]);
+        }
+        const averageInterval = totalInterval / (tapTimes.length - 1);
+        const calculatedBpm = Math.round(60000 / averageInterval);
+        
+        // 입력된 탭 템포가 범위를 벗어나더라도 안전하게 160~190 사이로 보정(Clamp)하여 적용
+        bpm = Math.max(160, Math.min(190, calculatedBpm));
+        updateCadenceUI();
+      }
+
+      // 시각 피드백 제공 (탭 순간 반짝임)
+      tapBtn.classList.add('bg-slate-800');
+      setTimeout(() => tapBtn.classList.remove('bg-slate-800'), 100);
+    }
+
+    // 프리셋 바로가기 (175 BPM 최적의 중앙값 설정)
+    function applyPreset() {
+      bpm = 175;
+      updateCadenceUI();
+      
+      presetBtn.classList.add('bg-slate-800');
+      setTimeout(() => presetBtn.classList.remove('bg-slate-800'), 100);
+    }
+
+    // 이벤트 리스너 마운트
+    cadenceSlider.addEventListener('input', (e) => {
+      bpm = parseInt(e.target.value);
+      updateCadenceUI();
+    });
+
+    btnMinus.addEventListener('click', () => {
+      if (bpm > 160) {
+        bpm--;
+        updateCadenceUI();
+      }
+    });
+
+    btnPlus.addEventListener('click', () => {
+      if (bpm < 190) {
+        bpm++;
+        updateCadenceUI();
+      }
+    });
+
+    playBtn.addEventListener('click', togglePlay);
+    tapBtn.addEventListener('click', handleTapTempo);
+    presetBtn.addEventListener('click', applyPreset);
+
+    // 모달 제어 리스너
+    settingsBtn.addEventListener('click', () => {
+      settingsModal.classList.remove('pointer-events-none', 'opacity-0');
+      settingsModal.querySelector('.translate-y-full').classList.remove('translate-y-full');
+    });
+
+    function closeSettings() {
+      settingsModal.classList.add('pointer-events-none', 'opacity-0');
+      settingsModal.querySelector('.bg-slate-900').classList.add('translate-y-full');
+    }
+
+    closeSettingsBtn.addEventListener('click', closeSettings);
+    settingsModal.addEventListener('click', (e) => {
+      if (e.target === settingsModal) closeSettings();
+    });
+
+    // 사운드 테마 토글 핸들링
+    document.querySelectorAll('.sound-option').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        const option = e.currentTarget;
+        selectedSound = option.dataset.sound;
+        
+        document.querySelectorAll('.sound-option').forEach(b => {
+          b.className = "sound-option py-3 px-4 rounded-xl border text-sm font-medium transition flex flex-col items-center gap-1 bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-200";
+        });
+        
+        option.className = "sound-option py-3 px-4 rounded-xl border text-sm font-medium transition flex flex-col items-center gap-1 bg-emerald-500/10 border-emerald-500 text-emerald-400";
+        
+        initAudio();
+        playClick(audioCtx.currentTime, selectedSound);
+      });
+    });
+
+    // 강조 박자 변경 핸들링
+    document.querySelectorAll('.beat-option').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        const option = e.currentTarget;
+        beatAccent = parseInt(option.dataset.beat);
+        currentBeat = 0; // 초기화
+        
+        document.querySelectorAll('.beat-option').forEach(b => {
+          b.className = "beat-option py-2.5 rounded-xl border text-sm font-medium transition bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-200";
+        });
+        
+        option.className = "beat-option py-2.5 rounded-xl border text-sm font-medium transition bg-emerald-500/10 border-emerald-500 text-emerald-400";
+      });
+    });
+
+    // 볼륨 조절 슬라이더
+    volumeSlider.addEventListener('input', (e) => {
+      volume = parseFloat(e.target.value) / 100;
+      volumeVal.innerText = `${e.target.value}%`;
+    });
+
+    // 러닝 가이드 상식 팁
+    const runnerTips = [
+      "170~180 케이던스는 관절 부담을 크게 낮추고 부상을 예방하는 속도입니다.",
+      "보폭을 넓히는 것보다 발걸음을 빠르게 가져가는 것이 무릎 관절에 안전합니다.",
+      "피치를 올릴 땐 팔치기를 뒤로 짧고 경쾌하게 흔들어 박자를 맞춰보세요.",
+      "케이던스 연습 시에는 상체를 가볍게 앞으로 기울여 중력을 추진력으로 삼으세요.",
+      "러닝화 바닥이 착지할 때 쾅쾅 소리가 안 나게 가볍고 부드럽게 지면을 굴러 보세요."
+    ];
+
+    let currentTipIndex = 0;
+    setInterval(() => {
+      currentTipIndex = (currentTipIndex + 1) % runnerTips.length;
+      const tipCard = document.getElementById('tip-card');
+      tipCard.style.opacity = '0';
+      setTimeout(() => {
+        tipCard.querySelector('p').innerText = runnerTips[currentTipIndex];
+        tipCard.style.opacity = '1';
+      }, 300);
+    }, 12000);
+
+    // 초기 빌드업 UI 동기화
+    updateCadenceUI();
+
+    // 백그라운드 전환 유실 복구
+    document.addEventListener("visibilitychange", function() {
+      if (!document.hidden && isPlaying && audioCtx) {
+        nextNoteTime = audioCtx.currentTime;
+      }
+    });
+  </script>
+</body>
+</html>
