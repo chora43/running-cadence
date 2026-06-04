@@ -223,13 +223,16 @@
         <div class="p-4 bg-slate-950 border border-slate-800/50 rounded-2xl flex gap-3 items-start">
           <i data-lucide="smartphone" class="w-5 h-5 text-indigo-400 mt-0.5"></i>
           <p class="text-xs text-slate-400 leading-relaxed">
-            <strong class="text-slate-200 block mb-0.5">iPhone 무음모드 팁</strong>
-            아이폰 하드웨어의 <span class="text-amber-400">진동 스위치(무음모드)</span>가 켜져 있으면 소리가 나지 않을 수 있습니다. 스위치를 켜주시고 음량을 확인해 주세요.
+            <strong class="text-slate-200 block mb-0.5">iPhone 화면 차단 가이드</strong>
+            아이폰은 전원 버튼을 눌러 화면을 완전히 꺼도 소리가 나도록 <strong class="text-emerald-400">백그라운드 무음 유지 기술</strong>을 지원합니다. 무음 모드 스위치는 해제해 주세요!
           </p>
         </div>
       </div>
     </div>
   </div>
+
+  <!-- iOS 용 무음 루프 백그라운드 재생 엘리먼트 -->
+  <audio id="silent-audio-loop" loop playsinline></audio>
 
   <script>
     // Lucide 아이콘 로드
@@ -249,6 +252,9 @@
     let nextNoteTime = 0.0;
     const scheduleAheadTime = 0.1; // 스케줄 예측 범위 (초)
     const lookahead = 25.0; // 타이머 호출 간격 (ms)
+
+    // Wake Lock (화면 안 꺼지게 유지하는 API)
+    let wakeLock = nil = null;
 
     // 탭 템포 계산용 변수들
     let tapTimes = [];
@@ -273,8 +279,49 @@
     const settingsModal = document.getElementById('settings-modal');
     const volumeSlider = document.getElementById('volume-slider');
     const volumeVal = document.getElementById('volume-val');
+    const silentAudioEl = document.getElementById('silent-audio-loop');
 
-    // 오디오 컨텍스트 초기화 및 오버라이딩 방지
+    // iOS에서 백그라운드 재생을 가로채지 않고 오디오 서비스를 유지하기 위해 1초짜리 완전 무음 WAV 파일을 생성해 오디오 엘리먼트에 바인딩합니다.
+    function generateSilentWavUrl() {
+      const sampleRate = 8000;
+      const numChannels = 1;
+      const bitsPerSample = 8;
+      const duration = 1;
+      const byteRate = sampleRate * numChannels * (bitsPerSample / 8);
+      const blockAlign = numChannels * (bitsPerSample / 8);
+      const dataSize = duration * byteRate;
+      const bufferSize = 44 + dataSize;
+      
+      const buffer = new ArrayBuffer(bufferSize);
+      const view = new DataView(buffer);
+      
+      // RIFF header
+      view.setUint32(0, 0x52494646, false); // "RIFF"
+      view.setUint32(4, bufferSize - 8, true);
+      view.setUint32(8, 0x57415645, false); // "WAVE"
+      view.setUint32(12, 0x666d7420, false); // "fmt "
+      view.setUint32(16, 16, true);
+      view.setUint16(20, 1, true); // PCM format
+      view.setUint16(22, numChannels, true);
+      view.setUint32(24, sampleRate, true);
+      view.setUint32(28, byteRate, true);
+      view.setUint16(32, blockAlign, true);
+      view.setUint16(34, bitsPerSample, true);
+      view.setUint32(36, 0x64617461, false); // "data"
+      view.setUint32(40, dataSize, true);
+      
+      // 8비트 오디오의 무음은 128 바이트 값입니다.
+      for (let i = 0; i < dataSize; i++) {
+        view.setUint8(44 + i, 128);
+      }
+      
+      const blob = new Blob([buffer], {type: 'audio/wav'});
+      return URL.createObjectURL(blob);
+    }
+
+    // 무음 오디오 등록
+    silentAudioEl.src = generateSilentWavUrl();
+
     function initAudio() {
       if (!audioCtx) {
         audioCtx = new (window.AudioContext || window.webkitAudioContext)();
@@ -284,7 +331,25 @@
       }
     }
 
-    // 소리 생성 로직 (Web Audio Synthesizer)
+    // 화면 꺼짐 방지 요청 (Wake Lock API)
+    async function requestWakeLock() {
+      try {
+        if ('wakeLock' in navigator) {
+          wakeLock = await navigator.wakeLock.request('screen');
+        }
+      } catch (err) {
+        console.warn('Wake Lock 요청 실패:', err);
+      }
+    }
+
+    // 화면 꺼짐 방지 해제
+    function releaseWakeLock() {
+      if (wakeLock !== null) {
+        wakeLock.release();
+        wakeLock = null;
+      }
+    }
+
     function playClick(time, pitchType) {
       if (!audioCtx) return;
 
@@ -294,12 +359,11 @@
       osc.connect(gainNode);
       gainNode.connect(audioCtx.destination);
 
-      // 볼륨 적용
+      // 마스터 볼륨 설정
       gainNode.gain.setValueAtTime(volume, time);
 
       const isAccent = (beatAccent > 1 && currentBeat === 0);
 
-      // 음색 및 주파수 구성
       if (selectedSound === 'beep') {
         osc.type = 'sine';
         osc.frequency.setValueAtTime(isAccent ? 1200 : 800, time);
@@ -310,8 +374,6 @@
       else if (selectedSound === 'woodblock') {
         osc.type = 'triangle';
         osc.frequency.setValueAtTime(isAccent ? 1600 : 1200, time);
-        
-        // 빠른 감쇠
         gainNode.gain.exponentialRampToValueAtTime(0.001, time + 0.04);
         osc.start(time);
         osc.stop(time + 0.05);
@@ -319,7 +381,6 @@
       else if (selectedSound === 'cowbell') {
         osc.type = 'sawtooth';
         osc.frequency.setValueAtTime(isAccent ? 850 : 560, time);
-        
         gainNode.gain.setValueAtTime(volume * 0.8, time);
         gainNode.gain.exponentialRampToValueAtTime(0.001, time + 0.12);
         osc.start(time);
@@ -327,7 +388,6 @@
       }
     }
 
-    // 메트로놈 타이머 스케줄러
     function scheduler() {
       while (nextNoteTime < audioCtx.currentTime + scheduleAheadTime) {
         scheduleNote(currentBeat, nextNoteTime);
@@ -336,34 +396,26 @@
       schedulerTimerId = setTimeout(scheduler, lookahead);
     }
 
-    // 노트 연주 및 인터페이스 시각 피드백 발동
     function scheduleNote(beatNumber, time) {
       playClick(time, selectedSound);
       
-      // 오디오 시간에 맞추어 화면 시각 효과 트리거
       const delay = (time - audioCtx.currentTime) * 1000;
       setTimeout(() => {
         triggerVisualPulse(beatNumber === 0 && beatAccent > 1);
       }, Math.max(0, delay));
     }
 
-    // 다음 소리 재생 타임스탬프 갱신
     function nextInterval() {
       const secondsPerBeat = 60.0 / bpm;
       nextNoteTime += secondsPerBeat;
-      
-      // 박자 카운트 계산
       currentBeat = (currentBeat + 1) % beatAccent;
     }
 
-    // 비주얼 임팩트 피드백
     function triggerVisualPulse(isAccent) {
       if (!isPlaying) return;
       
-      // 링 크기 팽창
       visualRing.classList.remove('border-slate-900', 'scale-100');
       
-      // 170~180 타겟 범위 안일 때 더 선명한 에메랄드/테알 피드백 제공
       if (bpm >= 170 && bpm <= 180) {
         visualRing.classList.add(isAccent ? 'border-teal-400' : 'border-emerald-500', 'scale-[1.03]');
       } else {
@@ -376,17 +428,14 @@
       }, 80);
     }
 
-    // 상태 업데이트 로직 (BPM 수치 및 타겟 표시)
     function updateCadenceUI() {
       bpmDisplay.innerText = bpm;
       cadenceSlider.value = bpm;
       sliderVal.innerText = `${bpm} BPM`;
 
-      // 가이드 게이지 계산 (엄격히 160~190 구간 적용)
       const percentage = ((bpm - 160) / (190 - 160)) * 100;
       bpmProgressBar.style.width = `${percentage}%`;
 
-      // 170~180 타겟 영역 안과 밖 분기 렌더링
       if (bpm >= 170 && bpm <= 180) {
         targetBadge.innerText = "최적 케이던스 구간";
         targetBadge.className = "px-3 py-1 rounded-full text-xs font-semibold tracking-wider uppercase mb-2 bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 transition-all duration-300";
@@ -401,7 +450,6 @@
           visualRing.className = "absolute inset-0 rounded-full border-4 border-slate-900 transition-all duration-200";
         }
       } else {
-        // 범위를 벗어난 영역 피드백 (차분한 연출 및 속도 제안 배지)
         targetBadge.innerText = bpm < 170 ? "조금 더 경쾌하게 달려보세요" : "오버페이스 주의";
         targetBadge.className = "px-3 py-1 rounded-full text-xs font-semibold tracking-wider uppercase mb-2 bg-slate-900 border border-slate-800 text-slate-400 transition-all duration-300";
         targetGlow.style.opacity = "0";
@@ -412,41 +460,47 @@
       }
     }
 
-    // 플레이 / 정지 토글 제어
     function togglePlay() {
       initAudio();
       
       isPlaying = !isPlaying;
 
       if (isPlaying) {
-        // 아이콘 가시성 토글 (Play 숨기고 Pause 노출)
+        // 아이콘 가시성 토글
         iconPlay.classList.add('hidden');
         iconPause.classList.remove('hidden');
 
-        // 재생 중 노란색 테마
         playBtn.className = "h-20 rounded-2xl bg-gradient-to-br from-amber-400 to-amber-500 text-slate-950 flex items-center justify-center shadow-lg shadow-amber-500/20 hover:shadow-amber-500/40 active:scale-95 transition";
         
         currentBeat = 0;
         nextNoteTime = audioCtx.currentTime + 0.05;
-        scheduler();
         
+        // 1. iOS Safari 백그라운드 소리 활성화 (무음 트랙 재생)
+        silentAudioEl.play().catch(e => console.log("무음 재생 무시됨:", e));
+        
+        // 2. 화면 꺼짐 방지 활성화
+        requestWakeLock();
+        
+        scheduler();
         updateCadenceUI();
       } else {
-        // 아이콘 가시성 토글 (Play 노출하고 Pause 숨김)
         iconPlay.classList.remove('hidden');
         iconPause.classList.add('hidden');
 
-        // 정지 중 녹색 테마
         playBtn.className = "h-20 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 text-slate-950 flex items-center justify-center shadow-lg shadow-emerald-500/20 hover:shadow-emerald-500/40 active:scale-95 transition";
         
+        // 1. 오디오 스케줄 중단 및 백그라운드 무음 트랙 일시정지
         clearTimeout(schedulerTimerId);
+        silentAudioEl.pause();
+        
+        // 2. 화면 꺼짐 방지 해제
+        releaseWakeLock();
         
         visualRing.className = "absolute inset-0 rounded-full border-4 border-slate-900 transition-all duration-200";
         targetGlow.style.opacity = "0";
       }
     }
 
-    // 탭 템포 구하기 로직 (달리면서 탭한 템포 측정)
     function handleTapTempo() {
       const now = performance.now();
       tapTimes.push(now);
@@ -463,21 +517,17 @@
         const averageInterval = totalInterval / (tapTimes.length - 1);
         const calculatedBpm = Math.round(60000 / averageInterval);
         
-        // 입력된 탭 템포가 범위를 벗어나더라도 안전하게 160~190 사이로 보정(Clamp)하여 적용
         bpm = Math.max(160, Math.min(190, calculatedBpm));
         updateCadenceUI();
       }
 
-      // 시각 피드백 제공 (탭 순간 반짝임)
       tapBtn.classList.add('bg-slate-800');
       setTimeout(() => tapBtn.classList.remove('bg-slate-800'), 100);
     }
 
-    // 프리셋 바로가기 (175 BPM 최적의 중앙값 설정)
     function applyPreset() {
       bpm = 175;
       updateCadenceUI();
-      
       presetBtn.classList.add('bg-slate-800');
       setTimeout(() => presetBtn.classList.remove('bg-slate-800'), 100);
     }
@@ -544,7 +594,7 @@
       btn.addEventListener('click', (e) => {
         const option = e.currentTarget;
         beatAccent = parseInt(option.dataset.beat);
-        currentBeat = 0; // 초기화
+        currentBeat = 0; 
         
         document.querySelectorAll('.beat-option').forEach(b => {
           b.className = "beat-option py-2.5 rounded-xl border text-sm font-medium transition bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-200";
@@ -583,10 +633,11 @@
     // 초기 빌드업 UI 동기화
     updateCadenceUI();
 
-    // 백그라운드 전환 유실 복구
     document.addEventListener("visibilitychange", function() {
       if (!document.hidden && isPlaying && audioCtx) {
         nextNoteTime = audioCtx.currentTime;
+        // 다시 켜졌을 때 Wake Lock 재요청
+        requestWakeLock();
       }
     });
   </script>
